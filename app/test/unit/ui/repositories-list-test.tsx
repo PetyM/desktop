@@ -73,6 +73,9 @@ function props(
     filterText: '',
     onChangeRepositoryAccount: () => {},
     onShowRepositorySettings: () => {},
+    projects: [],
+    repositoryProjects: new Map(),
+    selectedProjectId: null,
     dispatcher: createMockDispatcher({}),
   }
 }

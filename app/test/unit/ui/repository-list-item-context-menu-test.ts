@@ -65,6 +65,10 @@ const getMenu = (
     onRemoveRepository: () => {},
     onChangeRepositoryAlias: () => {},
     onRemoveRepositoryAlias: () => {},
+    projects: [],
+    repositoryProjectIds: [],
+    onToggleProject: () => {},
+    onAddToNewProject: () => {},
   })
 
 const getAccountMenu = (
