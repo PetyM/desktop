@@ -1454,7 +1454,6 @@ export class AppStore extends TypedBaseStore<IAppState> {
       accounts: this.accounts,
       commitIdentitySettings: this.accountsStore.getCommitIdentitySettings(),
       repositories,
-      recentRepositories: this.recentRepositories,
       localRepositoryStateLookup: this.localRepositoryStateLookup,
       projects: this.projects,
       repositoryProjects: this.repositoryProjects,
