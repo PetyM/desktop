@@ -76,6 +76,7 @@ function props(
     projects: [],
     repositoryProjects: new Map(),
     selectedProjectId: null,
+    repositorySubmodules: new Map(),
     dispatcher: createMockDispatcher({}),
   }
 }
