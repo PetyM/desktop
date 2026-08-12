@@ -189,7 +189,11 @@ describe('AppStore repository indicators', () => {
     )
     assert.deepStrictEqual(
       appStore['localRepositoryStateLookup'].get(repository.id),
-      { changedFilesCount: 1, aheadBehind: { ahead: 2, behind: 1 } }
+      {
+        changedFilesCount: 1,
+        aheadBehind: { ahead: 2, behind: 1 },
+        branchName: null,
+      }
     )
     assert.strictEqual(emittedCounts.at(-1), 1)
 
@@ -205,7 +209,7 @@ describe('AppStore repository indicators', () => {
     )
     assert.deepStrictEqual(
       appStore['localRepositoryStateLookup'].get(repository.id),
-      { changedFilesCount: 0, aheadBehind: null }
+      { changedFilesCount: 0, aheadBehind: null, branchName: null }
     )
     assert.strictEqual(emittedCounts.at(-1), 0)
   })
@@ -221,6 +225,7 @@ describe('AppStore repository indicators', () => {
     appStore['localRepositoryStateLookup'].set(repository.id, {
       changedFilesCount: 1,
       aheadBehind: { ahead: 1, behind: 0 },
+      branchName: null,
     })
     t.mock.method(gitStore, 'loadStatus', async () => null)
     const emitUpdate = appStore['emitUpdate']
