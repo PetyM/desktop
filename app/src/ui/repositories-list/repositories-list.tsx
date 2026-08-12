@@ -10,6 +10,7 @@ import {
   getParentPaths,
   getSubmodulePaths,
   insertSubmoduleItems,
+  getFolderGroupLabels,
 } from './group-repositories'
 import { IFilterListGroup } from '../lib/filter-list'
 import { IMatches } from '../../lib/fuzzy-find'
@@ -28,7 +29,6 @@ import memoizeOne from 'memoize-one'
 import { KeyboardShortcut } from '../keyboard-shortcut/keyboard-shortcut'
 import { generateRepositoryListContextMenu } from '../repositories-list/repository-list-item-context-menu'
 import { SectionFilterList } from '../lib/section-filter-list'
-import { assertNever } from '../../lib/fatal-error'
 import { IAheadBehind } from '../../models/branch'
 import { IProject } from '../../models/project'
 import { ProjectSwitcher } from './project-switcher'
@@ -158,24 +158,42 @@ export class RepositoriesList extends React.Component<
   /**
    * A memoized function for grouping repositories for display
    * in the FilterList. The groups will not be recomputed while the repositories,
-   * local state, recent repositories, and accounts have the same references.
+   * local state and recent repositories have the same references.
    */
   private getRepositoryGroups = memoizeOne(
     (
       repositories: ReadonlyArray<Repositoryish> | null,
       localRepositoryStateLookup: ReadonlyMap<number, ILocalRepositoryState>,
-      recentRepositories: ReadonlyArray<number>,
-      accounts: ReadonlyArray<Account>
+      recentRepositories: ReadonlyArray<number>
     ) =>
       repositories === null
         ? []
         : groupRepositories(
             repositories,
             localRepositoryStateLookup,
-            recentRepositories,
-            accounts
+            recentRepositories
           )
   )
+
+  /**
+   * A memoized function for labelling the folder groups, kept around between
+   * renders so that `renderGroupHeader` can look up the label of a group by its
+   * identifier alone.
+   */
+  private getGroupLabels = memoizeOne(
+    (
+      groups: ReadonlyArray<
+        IFilterListGroup<IRepositoryListItem, RepositoryListGroup>
+      >
+    ) =>
+      getFolderGroupLabels(
+        groups.flatMap(({ identifier: g }) =>
+          g.kind === 'folder' ? [g.path] : []
+        )
+      )
+  )
+
+  private groupLabels: ReadonlyMap<string, string> = new Map()
 
   /**
    * A memoized function for finding the selected list item based
@@ -385,26 +403,9 @@ export class RepositoriesList extends React.Component<
   }
 
   private getGroupLabel(group: RepositoryListGroup) {
-    const { kind } = group
-    const qualifier =
-      kind === 'recent' || group.accountLogin === undefined
-        ? ''
-        : ` \u2014 ${
-            group.accountLogin === null
-              ? 'Unassociated'
-              : `@${group.accountLogin}`
-          }`
-    if (kind === 'enterprise') {
-      return group.host + qualifier
-    } else if (kind === 'other') {
-      return 'Other' + qualifier
-    } else if (kind === 'dotcom') {
-      return group.owner.login + qualifier
-    } else if (kind === 'recent') {
-      return 'Recent'
-    } else {
-      assertNever(kind, `Unknown repository group kind ${kind}`)
-    }
+    return group.kind === 'recent'
+      ? 'Recent'
+      : this.groupLabels.get(group.path) ?? group.path
   }
 
   private renderGroupHeader = (group: RepositoryListGroup) => {
@@ -523,6 +524,8 @@ export class RepositoriesList extends React.Component<
     const selectedItem =
       this.state.selectedItem ??
       this.getSelectedListItem(groups, this.props.selectedRepository)
+
+    this.groupLabels = this.getGroupLabels(groups)
 
     return (
       <div className="repository-list">
