@@ -9,7 +9,11 @@ import { CLIAction } from '../../lib/cli-action'
 import { assertNever } from '../../lib/fatal-error'
 
 /** The CLI action kinds available to dispatch, in tab order. */
-const tabs: ReadonlyArray<CLIAction['kind']> = ['open-repository', 'clone-url']
+const tabs: ReadonlyArray<CLIAction['kind']> = [
+  'open-repository',
+  'clone-url',
+  'review',
+]
 
 interface ITestCLIActionDialogProps {
   readonly dispatcher: Dispatcher
@@ -70,6 +74,7 @@ export class TestCLIActionDialog extends React.Component<
         >
           <span>Open repository</span>
           <span>Clone URL</span>
+          <span>Review</span>
         </TabBar>
 
         <DialogContent>{this.renderActiveTab()}</DialogContent>
@@ -122,6 +127,18 @@ export class TestCLIActionDialog extends React.Component<
             </Row>
           </>
         )
+      case 'review':
+        return (
+          <Row>
+            <TextBox
+              label="Repository path"
+              placeholder="/path/to/repository"
+              value={this.state.path}
+              onValueChanged={this.onPathChanged}
+              autoFocus={true}
+            />
+          </Row>
+        )
       default:
         return assertNever(kind, `Unknown CLI action kind: ${kind}`)
     }
@@ -141,6 +158,10 @@ export class TestCLIActionDialog extends React.Component<
         return url.length === 0
           ? null
           : { kind, url, branch: branch.length === 0 ? undefined : branch }
+      }
+      case 'review': {
+        const path = this.state.path.trim()
+        return path.length === 0 ? null : { kind, paths: [path] }
       }
       default:
         return assertNever(kind, `Unknown CLI action kind: ${kind}`)

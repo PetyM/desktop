@@ -306,6 +306,10 @@ async function handleCommandLineArguments(argv: string[]) {
     }
   }
 
+  const reviewPaths = [args['cli-review']]
+    .flat()
+    .filter((p): p is string => typeof p === 'string')
+
   if (typeof args['cli-open'] === 'string') {
     handleCLIAction({ kind: 'open-repository', path: args['cli-open'] })
   } else if (typeof args['cli-clone'] === 'string') {
@@ -315,6 +319,8 @@ async function handleCommandLineArguments(argv: string[]) {
       branch:
         typeof args['cli-branch'] === 'string' ? args['cli-branch'] : undefined,
     })
+  } else if (reviewPaths.length > 0) {
+    handleCLIAction({ kind: 'review', paths: reviewPaths })
   }
 
   return

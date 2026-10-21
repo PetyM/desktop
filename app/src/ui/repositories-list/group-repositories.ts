@@ -13,10 +13,13 @@ import { normalizePath } from '../../lib/path'
 import * as Path from 'path'
 import * as Os from 'os'
 
-export type RepositoryListGroup = {
-  /** The absolute path of the folder the group's repositories live in */
-  readonly path: string
-}
+export type RepositoryListGroup =
+  | { readonly kind: 'review' }
+  | {
+      readonly kind: 'folder'
+      /** The absolute path of the folder the group's repositories live in */
+      readonly path: string
+    }
 
 /**
  * Returns a unique grouping key (string) for a repository group. Doubles as a
@@ -28,7 +31,7 @@ export type RepositoryListGroup = {
  * we saw in that folder.
  */
 export const getGroupKey = (group: RepositoryListGroup) =>
-  normalizePath(group.path)
+  group.kind === 'review' ? 'review' : normalizePath(group.path)
 export type Repositoryish = Repository | CloningRepository
 
 export interface IRepositoryListItem extends IFilterListItem {
@@ -200,6 +203,7 @@ export function getParentPaths(
 
 /** The folder a repository is grouped by, i.e. the one containing it */
 const getGroupForRepository = (repo: Repositoryish): RepositoryListGroup => ({
+  kind: 'folder',
   path: Path.dirname(Path.resolve(repo.path)),
 })
 
@@ -230,16 +234,35 @@ export function groupRepositories(
     .sort(([xKey], [yKey]) => caseInsensitiveCompare(xKey, yKey))
     .map(([, { group, repos }]) => ({
       identifier: group,
-      items: toSortedListItems(repos, localRepositoryStateLookup),
+      items: toListItems(
+        repos.sort((x, y) =>
+          caseInsensitiveCompare(getDisplayTitle(x), getDisplayTitle(y))
+        ),
+        localRepositoryStateLookup
+      ),
     }))
 }
+
+export const getReviewGroup = (
+  repositories: ReadonlyArray<Repositoryish>,
+  reviewRepositoryIds: ReadonlyArray<number>,
+  localRepositoryStateLookup: ReadonlyMap<number, ILocalRepositoryState>
+): IFilterListGroup<IRepositoryListItem, RepositoryListGroup> => ({
+  identifier: { kind: 'review' },
+  items: toListItems(
+    reviewRepositoryIds.flatMap(
+      id => repositories.find(r => r.id === id) ?? []
+    ),
+    localRepositoryStateLookup
+  ).map(item => ({ ...item, id: `review/${item.id}` })),
+})
 
 // Returns the display title for a repository, which is either the alias
 // (if available) or the name.
 const getDisplayTitle = (r: Repositoryish) =>
   r instanceof Repository && r.alias != null ? r.alias : r.name
 
-const toSortedListItems = (
+const toListItems = (
   repositories: ReadonlyArray<Repositoryish>,
   localRepositoryStateLookup: ReadonlyMap<number, ILocalRepositoryState>
 ): IRepositoryListItem[] => {
@@ -249,24 +272,20 @@ const toSortedListItems = (
     names.set(title, (names.get(title) ?? 0) + 1)
   }
 
-  return repositories
-    .map(r => {
-      const repoState = localRepositoryStateLookup.get(r.id)
-      const title = getDisplayTitle(r)
+  return repositories.map(r => {
+    const repoState = localRepositoryStateLookup.get(r.id)
+    const title = getDisplayTitle(r)
 
-      return {
-        text: r instanceof Repository ? [title, nameOf(r)] : [title],
-        id: r.id.toString(),
-        repository: r,
-        needsDisambiguation: (names.get(title) ?? 0) > 1,
-        aheadBehind: repoState?.aheadBehind ?? null,
-        changedFilesCount: repoState?.changedFilesCount ?? 0,
-        branchName: repoState?.branchName ?? null,
-      }
-    })
-    .sort(({ repository: x }, { repository: y }) =>
-      caseInsensitiveCompare(getDisplayTitle(x), getDisplayTitle(y))
-    )
+    return {
+      text: r instanceof Repository ? [title, nameOf(r)] : [title],
+      id: r.id.toString(),
+      repository: r,
+      needsDisambiguation: (names.get(title) ?? 0) > 1,
+      aheadBehind: repoState?.aheadBehind ?? null,
+      changedFilesCount: repoState?.changedFilesCount ?? 0,
+      branchName: repoState?.branchName ?? null,
+    }
+  })
 }
 
 const pathSegments = (path: string) => Path.resolve(path).split(Path.sep)

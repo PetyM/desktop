@@ -1,5 +1,6 @@
 import assert from 'node:assert'
 import { after, before, describe, it, mock } from 'node:test'
+import type { PopupType as PopupTypeEnum } from '../../../src/models/popup'
 import type { AppStore } from '../../../src/lib/stores/app-store'
 import type { TestStatsDatabase } from '../../helpers/databases/test-stats-database'
 import { CloningRepository } from '../../../src/models/cloning-repository'
@@ -14,6 +15,7 @@ import { createStatus } from '../../helpers/changes-state-helper'
 import { RepositorySectionTab } from '../../../src/lib/app-state'
 import { writeFile } from 'fs/promises'
 import { join } from 'path'
+import { Branch, BranchType } from '../../../src/models/branch'
 
 describe('AppStore repository indicators', () => {
   let appStore: AppStore
@@ -29,6 +31,7 @@ describe('AppStore repository indicators', () => {
       namedExports: {
         ...(await import('../../../src/ui/main-process-proxy')),
         getAppMenu: () => {},
+        updateMenuState: () => {},
       },
     })
     const { AppStore } = await import('../../../src/lib/stores/app-store')
@@ -262,5 +265,101 @@ describe('AppStore repository indicators', () => {
       appStore['repositoryIndicatorUpdater']['getRepositories'](),
       repositories
     )
+  })
+
+  describe('review', () => {
+    let PopupType: typeof PopupTypeEnum
+
+    const repoA = new Repository('/repositories/a', 1, null, false)
+    const repoAUpdated = new Repository(repoA.path, repoA.id, null, false, 'A')
+    const repoB = new Repository('/repositories/b', 2, null, false)
+
+    before(async () => {
+      ;({ PopupType } = await import('../../../src/models/popup'))
+    })
+
+    const stubReview = (t: { mock: typeof mock }, onRefresh: () => boolean) => {
+      t.mock.method(appStore, '_selectRepository', async () => {
+        appStore['selectedRepository'] = repoA
+        return repoA
+      })
+      const refresh = t.mock.method(
+        appStore,
+        '_tryRefreshRepository',
+        async () => onRefresh()
+      )
+      const changeSection = t.mock.method(
+        appStore,
+        '_changeRepositorySection',
+        async () => {}
+      )
+      const startPullRequest = t.mock.method(
+        appStore,
+        '_startPullRequest',
+        async () => {}
+      )
+      return { refresh, changeSection, startPullRequest }
+    }
+
+    it('refreshes the selected instance when it was replaced', async t => {
+      const { refresh, changeSection } = stubReview(t, () => {
+        appStore['selectedRepository'] = repoAUpdated
+        return true
+      })
+
+      await appStore['showReviewRepository'](repoA)
+
+      assert.deepStrictEqual(
+        refresh.mock.calls.map(c => c.arguments[0]),
+        [repoA, repoAUpdated]
+      )
+      assert.equal(changeSection.mock.callCount(), 1)
+      assert.equal(changeSection.mock.calls[0].arguments[0], repoAUpdated)
+    })
+
+    it('stops when the refresh fails', async t => {
+      const { changeSection, startPullRequest } = stubReview(t, () => false)
+
+      await appStore['showReviewRepository'](repoA)
+
+      assert.equal(changeSection.mock.callCount(), 0)
+      assert.equal(startPullRequest.mock.callCount(), 0)
+    })
+
+    it('stops when the selection moved on', async t => {
+      const { changeSection, startPullRequest } = stubReview(t, () => {
+        appStore['selectedRepository'] = repoB
+        return true
+      })
+
+      await appStore['showReviewRepository'](repoA)
+
+      assert.equal(changeSection.mock.callCount(), 0)
+      assert.equal(startPullRequest.mock.callCount(), 0)
+    })
+
+    it('previews a pull request only for the selected instance', () => {
+      const branch = new Branch(
+        'feature',
+        null,
+        { sha: '300acef' },
+        BranchType.Local,
+        'refs/heads/feature'
+      )
+      const popupManager = appStore['popupManager']
+      const isOpen = () =>
+        popupManager.areTherePopupsOfType(PopupType.StartPullRequest)
+
+      for (const selected of [repoB, repoAUpdated]) {
+        appStore['selectedRepository'] = selected
+        appStore.showPullRequestPopup(repoA, branch, [])
+        assert.equal(isOpen(), false)
+      }
+
+      appStore['selectedRepository'] = repoA
+      appStore.showPullRequestPopup(repoA, branch, [])
+      assert.equal(isOpen(), true)
+      popupManager.removePopupByType(PopupType.StartPullRequest)
+    })
   })
 })

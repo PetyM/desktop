@@ -488,6 +488,12 @@ export class App extends React.Component<IAppProps, IAppState> {
         return this.showWorktrees()
       case 'create-worktree':
         return this.showCreateWorktree()
+      case 'next-review-repository':
+        return this.props.dispatcher.showAdjacentReviewRepository(1)
+      case 'previous-review-repository':
+        return this.props.dispatcher.showAdjacentReviewRepository(-1)
+      case 'end-review':
+        return this.props.dispatcher.endReview()
       case 'remove-repository':
         return this.removeRepository(this.getRepository())
       case 'create-repository':
@@ -3490,6 +3496,7 @@ export class App extends React.Component<IAppProps, IAppState> {
         repositoryProjects={this.state.repositoryProjects}
         selectedProjectId={this.state.selectedProjectId}
         repositorySubmodules={this.state.repositorySubmodules}
+        reviewRepositoryIds={this.state.reviewRepositoryIds}
         dispatcher={this.props.dispatcher}
       />
     )

@@ -2355,7 +2355,17 @@ export class Dispatcher {
       }
 
       await this.showPopup({ type: PopupType.AddRepository, path })
+    } else if (action.kind === 'review') {
+      await this.appStore._startReview(action.paths)
     }
+  }
+
+  public showAdjacentReviewRepository(offset: 1 | -1) {
+    return this.appStore._showAdjacentReviewRepository(offset)
+  }
+
+  public endReview() {
+    return this.appStore._endReview()
   }
 
   public async dispatchURLAction(action: URLActionType): Promise<void> {

@@ -7,6 +7,7 @@ import {
 } from '../models/repository'
 import { CloningRepository } from '../models/cloning-repository'
 import { TipState } from '../models/tip'
+import { PopupType } from '../models/popup'
 import { updateMenuState as ipcUpdateMenuState } from '../ui/main-process-proxy'
 import { AppMenu, MenuItem } from '../models/app-menu'
 import { hasConflictedFiles } from './status'
@@ -419,15 +420,26 @@ function getRepositoryMenuBuilder(state: IAppState): MenuStateBuilder {
 }
 
 function getMenuState(state: IAppState): Map<MenuIDs, IMenuItemState> {
-  if (state.currentPopup) {
-    return getAllMenusDisabledBuilder().state
-  }
+  const builder = state.currentPopup
+    ? getAllMenusDisabledBuilder()
+    : getAllMenusEnabledBuilder()
+        .merge(getRepositoryMenuBuilder(state))
+        .merge(getAppMenuBuilder(state))
+        .merge(getInWelcomeFlowBuilder(state.showWelcomeFlow))
+        .merge(getNoRepositoriesBuilder(state))
 
-  return getAllMenusEnabledBuilder()
-    .merge(getRepositoryMenuBuilder(state))
-    .merge(getAppMenuBuilder(state))
-    .merge(getInWelcomeFlowBuilder(state.showWelcomeFlow))
-    .merge(getNoRepositoriesBuilder(state)).state
+  return builder.merge(getReviewMenuBuilder(state)).state
+}
+
+function getReviewMenuBuilder(state: IAppState): MenuStateBuilder {
+  const enabled =
+    state.reviewRepositoryIds.length > 0 &&
+    (state.currentPopup === null ||
+      state.currentPopup.type === PopupType.StartPullRequest)
+  return new MenuStateBuilder()
+    .setEnabled('next-review-repository', enabled)
+    .setEnabled('previous-review-repository', enabled)
+    .setEnabled('end-review', enabled)
 }
 
 function getAllMenusEnabledBuilder(): MenuStateBuilder {

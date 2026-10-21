@@ -11,6 +11,7 @@ import {
   getSubmodulePaths,
   insertSubmoduleItems,
   getFolderGroupLabels,
+  getReviewGroup,
 } from './group-repositories'
 import { IFilterListGroup } from '../lib/filter-list'
 import { IMatches } from '../../lib/fuzzy-find'
@@ -110,6 +111,9 @@ interface IRepositoriesListProps {
     ReadonlyArray<SubmoduleEntry>
   >
 
+  /** The ids of the repositories under review, in review order */
+  readonly reviewRepositoryIds: ReadonlyArray<number>
+
   readonly dispatcher: Dispatcher
 }
 
@@ -161,12 +165,18 @@ export class RepositoriesList extends React.Component<
    */
   private getRepositoryGroups = memoizeOne(
     (
-      repositories: ReadonlyArray<Repositoryish> | null,
+      visibleRepositories: ReadonlyArray<Repositoryish>,
+      repositories: ReadonlyArray<Repositoryish>,
+      reviewRepositoryIds: ReadonlyArray<number>,
       localRepositoryStateLookup: ReadonlyMap<number, ILocalRepositoryState>
-    ) =>
-      repositories === null
-        ? []
-        : groupRepositories(repositories, localRepositoryStateLookup)
+    ) => [
+      getReviewGroup(
+        repositories,
+        reviewRepositoryIds,
+        localRepositoryStateLookup
+      ),
+      ...groupRepositories(visibleRepositories, localRepositoryStateLookup),
+    ]
   )
 
   /**
@@ -179,7 +189,12 @@ export class RepositoriesList extends React.Component<
       groups: ReadonlyArray<
         IFilterListGroup<IRepositoryListItem, RepositoryListGroup>
       >
-    ) => getFolderGroupLabels(groups.map(g => g.identifier.path))
+    ) =>
+      getFolderGroupLabels(
+        groups.flatMap(({ identifier: g }) =>
+          g.kind === 'folder' ? [g.path] : []
+        )
+      )
   )
 
   private groupLabels: ReadonlyMap<string, string> = new Map()
@@ -392,7 +407,9 @@ export class RepositoriesList extends React.Component<
   }
 
   private getGroupLabel(group: RepositoryListGroup) {
-    return this.groupLabels.get(group.path) ?? group.path
+    return group.kind === 'review'
+      ? 'Review'
+      : this.groupLabels.get(group.path) ?? group.path
   }
 
   private renderGroupHeader = (group: RepositoryListGroup) => {
@@ -494,6 +511,8 @@ export class RepositoriesList extends React.Component<
     const groups = this.getGroupsWithSubmodules(
       this.getRepositoryGroups(
         repositories,
+        this.props.repositories,
+        this.props.reviewRepositoryIds,
         this.props.localRepositoryStateLookup
       ),
       this.props.repositorySubmodules,
@@ -542,6 +561,7 @@ export class RepositoriesList extends React.Component<
               accounts: this.props.accounts,
               submodules: this.props.repositorySubmodules,
               collapsedPaths: this.state.collapsedPaths,
+              reviewRepositoryIds: this.props.reviewRepositoryIds,
             }}
             onItemContextMenu={this.onItemContextMenu}
             getGroupAriaLabel={this.getGroupAriaLabelGetter(groups)}

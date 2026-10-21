@@ -3,7 +3,9 @@ import assert from 'node:assert'
 import * as Path from 'path'
 import {
   getFolderGroupLabels,
+  getGroupKey,
   getParentPaths,
+  getReviewGroup,
   getSubmodulePaths,
   groupRepositories,
   insertSubmoduleItems,
@@ -39,11 +41,17 @@ describe('repository list grouping', () => {
     const grouped = groupRepositories(repositories, cache)
     assert.equal(grouped.length, 2)
 
-    assert.deepStrictEqual(grouped[0].identifier, { path: play })
+    assert.deepStrictEqual(grouped[0].identifier, {
+      kind: 'folder',
+      path: play,
+    })
     assert.equal(grouped[0].items.length, 1)
     assert.equal(grouped[0].items[0].repository?.path, Path.join(play, 'repo2'))
 
-    assert.deepStrictEqual(grouped[1].identifier, { path: work })
+    assert.deepStrictEqual(grouped[1].identifier, {
+      kind: 'folder',
+      path: work,
+    })
     assert.equal(grouped[1].items.length, 2)
     assert.equal(grouped[1].items[0].repository?.path, Path.join(work, 'repo1'))
     assert.equal(grouped[1].items[1].repository?.path, Path.join(work, 'repo3'))
@@ -72,14 +80,20 @@ describe('repository list grouping', () => {
     )
     assert.equal(grouped.length, 2)
 
-    assert.deepStrictEqual(grouped[0].identifier, { path: play })
+    assert.deepStrictEqual(grouped[0].identifier, {
+      kind: 'folder',
+      path: play,
+    })
     let items = grouped[0].items
     assert.deepStrictEqual(
       items.map(i => i.repository?.path),
       [repoB.path, repoD.path]
     )
 
-    assert.deepStrictEqual(grouped[1].identifier, { path: work })
+    assert.deepStrictEqual(grouped[1].identifier, {
+      kind: 'folder',
+      path: work,
+    })
     items = grouped[1].items
     assert.deepStrictEqual(
       items.map(i => i.repository?.path),
@@ -209,5 +223,68 @@ describe('repository list submodules', () => {
     ])
 
     assert.deepStrictEqual(getParentPaths(submodules, parentPath), [])
+  })
+})
+
+describe('repository list review group', () => {
+  const root = Path.resolve(Path.sep, 'src')
+  const repo1 = new Repository(Path.join(root, 'a'), 1, null, false)
+  const repo2 = new Repository(Path.join(root, 'b'), 2, null, false)
+  const repo3 = new Repository(Path.join(root, 'c'), 3, null, false)
+  const repositories = [repo1, repo2, repo3]
+  const cache = new Map<number, ILocalRepositoryState>()
+
+  it('keeps the review order', () => {
+    const group = getReviewGroup(repositories, [3, 1], cache)
+
+    assert.deepStrictEqual(
+      group.items.map(i => i.repository),
+      [repo3, repo1]
+    )
+  })
+
+  it('skips repositories which no longer exist', () => {
+    const group = getReviewGroup(repositories, [4, 2], cache)
+
+    assert.deepStrictEqual(
+      group.items.map(i => i.repository),
+      [repo2]
+    )
+  })
+
+  it('prefixes the item ids to keep them apart from the folder groups', () => {
+    const group = getReviewGroup(repositories, [2], cache)
+
+    assert.deepStrictEqual(group.identifier, { kind: 'review' })
+    assert.deepStrictEqual(
+      group.items.map(i => i.id),
+      ['review/2']
+    )
+  })
+
+  it('has a key no folder group can have', () => {
+    const keys = groupRepositories(repositories, cache).map(g =>
+      getGroupKey(g.identifier)
+    )
+
+    assert(!keys.includes(getGroupKey({ kind: 'review' })))
+  })
+
+  it('lists the submodules of the review repositories', () => {
+    const entry = new SubmoduleEntry(
+      'c59617b65080863c4ca72c1f191fa1b423b92223',
+      'vendor/lib',
+      'v1.2.0'
+    )
+    const [group] = insertSubmoduleItems(
+      [getReviewGroup(repositories, [1], cache)],
+      new Map([[normalizePath(repo1.path), [entry]]]),
+      new Set(),
+      repositories,
+      cache
+    )
+
+    assert.equal(group.items.length, 2)
+    assert(group.items[1].id.startsWith('submodule/review/'))
   })
 })

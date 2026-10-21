@@ -145,6 +145,7 @@ import {
   IMultiCommitOperationProgress,
 } from '../../models/progress'
 import { Popup, PopupType } from '../../models/popup'
+import { getAdjacentReviewIndex, getReviewView } from '../review'
 import { themeChangeMonitor } from '../../ui/lib/theme-change-monitor'
 import { getAppPath } from '../../ui/lib/app-proxy'
 import {
@@ -671,6 +672,7 @@ export class AppStore extends TypedBaseStore<IAppState> {
   private repositoryProjects: ReadonlyMap<number, ReadonlyArray<number>> =
     new Map<number, ReadonlyArray<number>>()
   private selectedProjectId: number | null = null
+  private reviewRepositoryIds: ReadonlyArray<number> = []
 
   /** The submodules of each repository, keyed by the repository id */
   private repositorySubmodules: ReadonlyMap<
@@ -1459,6 +1461,7 @@ export class AppStore extends TypedBaseStore<IAppState> {
       repositoryProjects: this.repositoryProjects,
       selectedProjectId: this.selectedProjectId,
       repositorySubmodules: this.repositorySubmodules,
+      reviewRepositoryIds: this.reviewRepositoryIds,
       windowState: this.windowState,
       windowZoomFactor: this.windowZoomFactor,
       appIsFocused: this.appIsFocused,
@@ -4495,14 +4498,22 @@ export class AppStore extends TypedBaseStore<IAppState> {
 
   /** This shouldn't be called directly. See `Dispatcher`. */
   public async _refreshRepository(repository: Repository): Promise<void> {
-    return this.assistedCommits.readers.refresh(repository, () =>
-      this.refreshRepositoryCore(repository)
-    )
+    await this._tryRefreshRepository(repository)
   }
 
-  private async refreshRepositoryCore(repository: Repository): Promise<void> {
+  public async _tryRefreshRepository(repository: Repository): Promise<boolean> {
+    let refreshed = false
+    await this.assistedCommits.readers.refresh(repository, async () => {
+      refreshed = await this.refreshRepositoryCore(repository)
+    })
+    return refreshed
+  }
+
+  private async refreshRepositoryCore(
+    repository: Repository
+  ): Promise<boolean> {
     if (repository.missing) {
-      return
+      return false
     }
 
     // if the repository path doesn't exist on disk,
@@ -4521,11 +4532,11 @@ export class AppStore extends TypedBaseStore<IAppState> {
           await this._refreshRepository(recoveredWorktree)
         }
 
-        return
+        return false
       }
 
-      this._updateRepositoryMissing(repository, true)
-      return
+      await this._updateRepositoryMissing(repository, true)
+      return false
     }
 
     // Populate gitDir for repositories that don't have it yet
@@ -4550,7 +4561,7 @@ export class AppStore extends TypedBaseStore<IAppState> {
 
     if (status === null) {
       await this._updateRepositoryMissing(repository, true)
-      return
+      return false
     }
 
     // loadBranches needs the default remote to determine the default branch
@@ -4597,6 +4608,8 @@ export class AppStore extends TypedBaseStore<IAppState> {
     await this._initializeCompare(repository)
 
     await this.updateCurrentTutorialStep(repository)
+
+    return true
   }
 
   private async updateStashEntryCountMetric(
@@ -6095,6 +6108,91 @@ export class AppStore extends TypedBaseStore<IAppState> {
     }
 
     return Promise.resolve()
+  }
+
+  /** This shouldn't be called directly. See `Dispatcher`. */
+  public async _startReview(paths: ReadonlyArray<string>) {
+    const repositories = await this._addRepositories(paths)
+    this.reviewRepositoryIds = [...new Set(repositories.map(r => r.id))]
+
+    if (repositories.length > 0) {
+      await this.showReviewRepository(repositories[0])
+    } else {
+      this.emitUpdate()
+    }
+  }
+
+  /** This shouldn't be called directly. See `Dispatcher`. */
+  public async _showAdjacentReviewRepository(offset: 1 | -1) {
+    const repositories = this.reviewRepositoryIds.flatMap(
+      id => this.repositories.find(r => r.id === id) ?? []
+    )
+
+    if (repositories.length === 0) {
+      return
+    }
+
+    const index = repositories.findIndex(
+      r => r.id === this.selectedRepository?.id
+    )
+    await this.showReviewRepository(
+      repositories[getAdjacentReviewIndex(index, offset, repositories.length)]
+    )
+  }
+
+  /** This shouldn't be called directly. See `Dispatcher`. */
+  public _endReview() {
+    this.reviewRepositoryIds = []
+    this.emitUpdate()
+  }
+
+  private async showReviewRepository(repository: Repository) {
+    this.popupManager.removePopupByType(PopupType.StartPullRequest)
+
+    if (!repository.missing) {
+      this._selectRepository(repository)
+    } else if ((await this._selectRepository(repository)) === null) {
+      return
+    }
+
+    const current = await this.refreshSelectedRepository(repository.id)
+    if (current === null) {
+      return
+    }
+
+    const { changesState, branchesState } =
+      this.repositoryStateCache.get(current)
+    const view = getReviewView(changesState, branchesState)
+
+    if (view === 'pull-request') {
+      await this._startPullRequest(current)
+    } else {
+      await this._changeRepositorySection(
+        current,
+        view === 'changes'
+          ? RepositorySectionTab.Changes
+          : RepositorySectionTab.History
+      )
+    }
+  }
+
+  private async refreshSelectedRepository(
+    id: number
+  ): Promise<Repository | null> {
+    const current = this.selectedRepository
+    if (
+      !(current instanceof Repository) ||
+      current.id !== id ||
+      current.missing
+    ) {
+      return null
+    }
+    if (!(await this._tryRefreshRepository(current))) {
+      return null
+    }
+    return current.hash === this.selectedRepository?.hash
+      ? current
+      : this.refreshSelectedRepository(id)
   }
 
   /**
@@ -12609,7 +12707,10 @@ export class AppStore extends TypedBaseStore<IAppState> {
     currentBranch: Branch,
     commitSHAs: ReadonlyArray<string>
   ) {
-    if (this.popupManager.areTherePopupsOfType(PopupType.StartPullRequest)) {
+    if (
+      this.selectedRepository?.hash !== repository.hash ||
+      this.popupManager.areTherePopupsOfType(PopupType.StartPullRequest)
+    ) {
       return
     }
 

@@ -134,6 +134,9 @@ export interface IAppState {
     ReadonlyArray<SubmoduleEntry>
   >
 
+  /** The ids of the repositories under review, in review order (empty when no review is active) */
+  readonly reviewRepositoryIds: ReadonlyArray<number>
+
   readonly selectedState: PossibleSelections | null
 
   /**

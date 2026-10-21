@@ -210,6 +210,28 @@ export function buildDefaultMenuTemplate({
       },
       separator,
       {
+        label: __DARWIN__
+          ? 'Next Review Repository'
+          : 'Ne&xt review repository',
+        id: 'next-review-repository',
+        accelerator: 'F8',
+        click: emit('next-review-repository'),
+      },
+      {
+        label: __DARWIN__
+          ? 'Previous Review Repository'
+          : 'Pre&vious review repository',
+        id: 'previous-review-repository',
+        accelerator: 'Shift+F8',
+        click: emit('previous-review-repository'),
+      },
+      {
+        label: __DARWIN__ ? 'End Review' : '&End review',
+        id: 'end-review',
+        click: emit('end-review'),
+      },
+      separator,
+      {
         label: __DARWIN__ ? 'Go to Summary' : 'Go to &Summary',
         id: 'go-to-commit-message',
         accelerator: 'CmdOrCtrl+G',
