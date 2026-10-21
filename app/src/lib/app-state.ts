@@ -326,6 +326,8 @@ export interface IAppState {
 
   /** The selected title bar style for the application */
   readonly titleBarStyle: TitleBarStyle
+  /** Whether to show the worktree dropdown even without linked worktrees. */
+  readonly alwaysShowWorktreeList: boolean
 
   /**
    * A map keyed on a user account (GitHub.com or GitHub Enterprise)
@@ -377,6 +379,9 @@ export interface IAppState {
 
   /** Info needed to launch a custom shell chosen by the user. */
   readonly customShell: ICustomIntegration | null
+
+  /** User-configured path to the GitHub Copilot app, or null for auto-detection. */
+  readonly copilotAppPath: string | null
 
   /**
    * Whether or not the CI status popover is visible.
