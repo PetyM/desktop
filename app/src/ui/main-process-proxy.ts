@@ -201,8 +201,21 @@ export async function showFolderContents(
   }
 }
 
-export const openExternal = invokeProxy('open-external', 1)
+/** Opens an HTTP(S) URL, validated by the main process, in the default browser. */
+export const openInBrowser = invokeProxy('open-in-browser', 1)
 export const moveItemToTrash = invokeProxy('move-to-trash', 1)
+
+const writeClipboardTextProxy = invokeProxy('write-clipboard-text', 1)
+
+export async function writeClipboardText(text: string): Promise<boolean> {
+  try {
+    await writeClipboardTextProxy(text)
+    return true
+  } catch (error) {
+    log.error('Failed to write text to clipboard', error)
+    return false
+  }
+}
 
 /** Tell the main process to obtain the current window state */
 export const getCurrentWindowState = invokeProxy('get-current-window-state', 0)
@@ -459,6 +472,12 @@ export const getNotificationsPermission = invokeProxy(
 /** Tell the main process to request the app's permission to display notifications */
 export const requestNotificationsPermission = invokeProxy(
   'request-notifications-permission',
+  0
+)
+
+/** Opens the operating system's notification settings using a fixed destination. */
+export const openNotificationSettings = invokeProxy(
+  'open-notification-settings',
   0
 )
 

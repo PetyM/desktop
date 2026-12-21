@@ -27,7 +27,7 @@ import { ISecretScanResult } from '../ui/secret-scanning/push-protection-error-d
 import { BypassReasonType } from '../ui/secret-scanning/bypass-push-protection-dialog'
 import { TerminalOutput, TerminalOutputListener } from '../lib/git'
 import type { IBYOKModel, IBYOKProvider } from '../lib/copilot/byok'
-import { WorktreeEntry } from './worktree'
+import { IDeleteWorktreeOptions, WorktreeEntry } from './worktree'
 
 export enum PopupType {
   RenameBranch = 'RenameBranch',
@@ -36,6 +36,9 @@ export enum PopupType {
   ConfirmDiscardChanges = 'ConfirmDiscardChanges',
   Preferences = 'Preferences',
   RepositorySettings = 'RepositorySettings',
+  RepositoryAccount = 'RepositoryAccount',
+  ConfirmAccountSignOut = 'ConfirmAccountSignOut',
+  ManageAccountRepositories = 'ManageAccountRepositories',
   AddRepository = 'AddRepository',
   CreateRepository = 'CreateRepository',
   CloneRepository = 'CloneRepository',
@@ -107,10 +110,12 @@ export enum PopupType {
   TestAbout = 'TestAbout',
   TestCLIAction = 'TestCLIAction',
   TestCopilotSnapshotCard = 'TestCopilotSnapshotCard',
+  TestTokenExpiration = 'TestTokenExpiration',
   PushProtectionError = 'PushProtectionError',
   BypassPushProtection = 'BypassPushProtection',
   GenerateCommitMessageOverrideWarning = 'GenerateCommitMessageOverrideWarning',
   GenerateCommitMessageDisclaimer = 'GenerateCommitMessageDisclaimer',
+  AssistedCommitDisclaimer = 'AssistedCommitDisclaimer',
   CopilotConflictResolutionDisclaimer = 'CopilotConflictResolutionDisclaimer',
   HookFailed = 'HookFailed',
   CommitProgress = 'CommitProgress',
@@ -134,6 +139,19 @@ interface IBasePopup {
 }
 
 export type PopupDetail =
+  | {
+      type: PopupType.RepositoryAccount
+      repository: RepositoryWithGitHubRepository
+      accounts?: ReadonlyArray<Account>
+      onComplete: (account: Account | undefined) => void
+    }
+  | {
+      type: PopupType.ConfirmAccountSignOut
+      account: Account
+      repositoryCount: number
+      onComplete: (clearAssignments: boolean | undefined) => void
+    }
+  | { type: PopupType.ManageAccountRepositories; account: Account }
   | { type: PopupType.RenameBranch; repository: Repository; branch: Branch }
   | {
       type: PopupType.DeleteBranch
@@ -197,11 +215,7 @@ export type PopupDetail =
       initialName?: string
       targetCommit?: CommitOneLine
     }
-  | {
-      type: PopupType.SignIn
-      isCredentialHelperSignIn?: boolean
-      credentialHelperUrl?: string
-    }
+  | { type: PopupType.SignIn }
   | { type: PopupType.About }
   | { type: PopupType.InstallGit; path: string }
   | { type: PopupType.PublishRepository; repository: Repository }
@@ -411,6 +425,7 @@ export type PopupDetail =
     }
   | {
       type: PopupType.CICheckRunRerun
+      localRepository: Repository
       checkRuns: ReadonlyArray<IRefCheck>
       repository: GitHubRepository
       prRef: string
@@ -449,6 +464,8 @@ export type PopupDetail =
   | {
       type: PopupType.Error
       error: Error
+      /** Include retained causes when explicitly inspecting assisted-run details. */
+      showCauses?: boolean
     }
   | {
       type: PopupType.InstallingUpdate
@@ -489,6 +506,9 @@ export type PopupDetail =
       type: PopupType.TestCopilotSnapshotCard
     }
   | {
+      type: PopupType.TestTokenExpiration
+    }
+  | {
       type: PopupType.PushProtectionError
       secrets: ReadonlyArray<ISecretScanResult>
     }
@@ -512,6 +532,11 @@ export type PopupDetail =
       // from this popup we will trigger the commit message generation too.
       repository: Repository
       filesSelected: ReadonlyArray<WorkingDirectoryFileChange>
+    }
+  | {
+      type: PopupType.AssistedCommitDisclaimer
+      repository: Repository
+      onAccepted: () => void
     }
   | {
       type: PopupType.CopilotConflictResolutionDisclaimer
@@ -546,6 +571,7 @@ export type PopupDetail =
       type: PopupType.DeleteWorktree
       repository: Repository
       worktreePath: string
+      options: IDeleteWorktreeOptions
     }
   | {
       type: PopupType.DeleteWorktreeFailed
@@ -553,5 +579,6 @@ export type PopupDetail =
       worktreePath: string
       error: Error
       originalWorktree: WorktreeEntry | null
+      options: IDeleteWorktreeOptions
     }
 export type Popup = IBasePopup & PopupDetail
