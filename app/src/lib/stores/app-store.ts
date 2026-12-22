@@ -504,6 +504,7 @@ import { shouldShowWorktreeDropdown } from '../worktree-dropdown'
 import type { Model } from '../copilot/types'
 
 const LastSelectedRepositoryIDKey = 'last-selected-repository-id'
+const reviewOnlyRepositoryIdsKey = 'review-only-repository-ids'
 
 /**
  * Upper bound on how many pull requests we'll resolve (across both sides)
@@ -673,6 +674,7 @@ export class AppStore extends TypedBaseStore<IAppState> {
     new Map<number, ReadonlyArray<number>>()
   private selectedProjectId: number | null = null
   private reviewRepositoryIds: ReadonlyArray<number> = []
+  private repositoryIdBeforeReview: number | null = null
 
   /** The submodules of each repository, keyed by the repository id */
   private repositorySubmodules: ReadonlyMap<
@@ -2743,6 +2745,7 @@ export class AppStore extends TypedBaseStore<IAppState> {
     await this.repositoriesStore.migrateAccountAssignments(
       await this.accountsStore.getPersistedIdentities()
     )
+    await this.removeReviewOnlyRepositories()
     const [accounts, repositories, projects, repositoryProjects] =
       await Promise.all([
         this.accountsStore.getAll(),
@@ -6112,14 +6115,55 @@ export class AppStore extends TypedBaseStore<IAppState> {
 
   /** This shouldn't be called directly. See `Dispatcher`. */
   public async _startReview(paths: ReadonlyArray<string>) {
-    const repositories = await this._addRepositories(paths)
+    if (this.reviewRepositoryIds.length === 0) {
+      this.repositoryIdBeforeReview = this.selectedRepository?.id ?? null
+    }
+
+    const knownIds = (await this.repositoriesStore.getAll()).map(r => r.id)
+    const repositories = await this._addRepositories(paths, null)
     this.reviewRepositoryIds = [...new Set(repositories.map(r => r.id))]
+    setNumberArray(reviewOnlyRepositoryIdsKey, [
+      ...getNumberArray(reviewOnlyRepositoryIdsKey),
+      ...this.reviewRepositoryIds.filter(id => !knownIds.includes(id)),
+    ])
 
     if (repositories.length > 0) {
       await this.showReviewRepository(repositories[0])
     } else {
       this.emitUpdate()
     }
+
+    await this.removeReviewOnlyRepositories(this.reviewRepositoryIds)
+  }
+
+  private async removeReviewOnlyRepositories(
+    idsToKeep: ReadonlyArray<number> = []
+  ) {
+    const ids = getNumberArray(reviewOnlyRepositoryIdsKey)
+
+    if (ids.length === 0) {
+      return
+    }
+
+    const [repositories, repositoryProjects] = await Promise.all([
+      this.repositoriesStore.getAll(),
+      this.repositoriesStore.getRepositoryProjects(),
+    ])
+
+    for (const repository of repositories) {
+      if (
+        ids.includes(repository.id) &&
+        !idsToKeep.includes(repository.id) &&
+        !repositoryProjects.has(repository.id)
+      ) {
+        await this.repositoriesStore.removeRepository(repository)
+      }
+    }
+
+    setNumberArray(
+      reviewOnlyRepositoryIdsKey,
+      ids.filter(id => idsToKeep.includes(id))
+    )
   }
 
   /** This shouldn't be called directly. See `Dispatcher`. */
@@ -6141,9 +6185,24 @@ export class AppStore extends TypedBaseStore<IAppState> {
   }
 
   /** This shouldn't be called directly. See `Dispatcher`. */
-  public _endReview() {
+  public async _endReview() {
+    const isReviewRepositorySelected =
+      this.selectedRepository !== null &&
+      this.reviewRepositoryIds.includes(this.selectedRepository.id)
+    const previousRepository = this.repositories.find(
+      r => r.id === this.repositoryIdBeforeReview
+    )
+
     this.reviewRepositoryIds = []
+    this.repositoryIdBeforeReview = null
+    this.popupManager.removePopupByType(PopupType.StartPullRequest)
     this.emitUpdate()
+
+    if (isReviewRepositorySelected && previousRepository !== undefined) {
+      await this._selectRepository(previousRepository)
+    }
+
+    await this.removeReviewOnlyRepositories()
   }
 
   private async showReviewRepository(repository: Repository) {
@@ -10390,7 +10449,8 @@ export class AppStore extends TypedBaseStore<IAppState> {
   }
 
   public async _addRepositories(
-    paths: ReadonlyArray<string>
+    paths: ReadonlyArray<string>,
+    projectId: number | null = this.selectedProjectId
   ): Promise<ReadonlyArray<Repository>> {
     const addedRepositories = new Array<Repository>()
     // The repositories which weren't already known to us. Those are the ones
@@ -10521,9 +10581,9 @@ export class AppStore extends TypedBaseStore<IAppState> {
 
     // Repositories added while a project is selected join that project,
     // otherwise they'd disappear from the list the moment they're added.
-    if (this.selectedProjectId !== null && newRepositories.length > 0) {
+    if (projectId !== null && newRepositories.length > 0) {
       await this.repositoriesStore.addRepositoriesToProject(
-        this.selectedProjectId,
+        projectId,
         newRepositories
       )
     }

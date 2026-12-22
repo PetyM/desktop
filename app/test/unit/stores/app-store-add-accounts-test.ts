@@ -750,6 +750,79 @@ describe('AppStore explicitly adding repositories', () => {
     assert.strictEqual(tutorial.gitHubRepository?.permissions, 'write')
   })
 
+  describe('reviewing repositories', () => {
+    async function setupReview(t: TestContext) {
+      const { setupEmptyRepository } = await import(
+        '../../helpers/repositories'
+      )
+      const project = await stores.repositoriesStore.createProject(t.name)
+      const previousProjectId = appStore['selectedProjectId']
+      appStore['selectedProjectId'] = project.id
+      t.after(() => {
+        appStore['selectedProjectId'] = previousProjectId
+      })
+      t.mock.method(
+        appStore as unknown as { showReviewRepository: () => Promise<void> },
+        'showReviewRepository',
+        async () => {}
+      )
+      const getIds = async () =>
+        (await stores.repositoriesStore.getAll()).map(r => r.id)
+      return {
+        project,
+        getIds,
+        path: (await setupEmptyRepository(t)).path,
+        otherPath: (await setupEmptyRepository(t)).path,
+      }
+    }
+
+    it('leaves the active project alone and forgets the repository afterwards', async t => {
+      const { path, getIds } = await setupReview(t)
+
+      await appStore._startReview([path])
+      const [id] = appStore['reviewRepositoryIds']
+      const memberships = await stores.repositoriesStore.getRepositoryProjects()
+      assert.strictEqual(memberships.has(id), false)
+      assert.ok((await getIds()).includes(id))
+
+      await appStore._endReview()
+      assert.ok(!(await getIds()).includes(id))
+    })
+
+    it('forgets the repositories of the review it replaces', async t => {
+      const { path, otherPath, getIds } = await setupReview(t)
+
+      await appStore._startReview([path])
+      const [replacedId] = appStore['reviewRepositoryIds']
+      await appStore._startReview([otherPath])
+      const [id] = appStore['reviewRepositoryIds']
+
+      assert.ok(!(await getIds()).includes(replacedId))
+      assert.ok((await getIds()).includes(id))
+      await appStore._endReview()
+    })
+
+    it('keeps repositories which were known before or joined a project', async t => {
+      const { path, otherPath, project, getIds } = await setupReview(t)
+      const [known] = await appStore._addRepositories([path], null)
+
+      await appStore._startReview([path, otherPath])
+      const ids = appStore['reviewRepositoryIds']
+      assert.strictEqual(ids[0], known.id)
+      const joined = (await stores.repositoriesStore.getAll()).find(
+        r => r.id === ids[1]
+      )
+      assert.ok(joined)
+      await stores.repositoriesStore.addRepositoriesToProject(project.id, [
+        joined,
+      ])
+      await appStore._endReview()
+
+      const remaining = await getIds()
+      assert.ok(ids.every(id => remaining.includes(id)))
+    })
+  })
+
   it('assigns the only accessible account when adding a local repository', async t => {
     const repository = await setupRepository(t)
     const tokens: string[] = []
