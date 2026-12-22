@@ -145,6 +145,43 @@ export async function addWorktree(
   await git(args, repository.path, 'addWorktree')
 }
 
+/**
+ * Git refuses to remove a worktree containing submodules unless forced to,
+ * even when nothing in it would be lost.
+ */
+export async function isWorktreeSafeToForceRemove(
+  worktreePath: string
+): Promise<boolean> {
+  const status = await git(
+    [
+      'status',
+      '--porcelain',
+      '--untracked-files=normal',
+      '--ignore-submodules=none',
+    ],
+    worktreePath,
+    'getWorktreeStatus'
+  )
+
+  if (status.stdout.length > 0) {
+    return false
+  }
+
+  const unpublished = await git(
+    [
+      'submodule',
+      'foreach',
+      '--quiet',
+      '--recursive',
+      'git log -1 --format=%H HEAD --branches --not --remotes && git stash list',
+    ],
+    worktreePath,
+    'getUnpublishedSubmoduleCommits'
+  )
+
+  return unpublished.stdout.length === 0
+}
+
 export async function removeWorktree(
   repositoryPath: string,
   worktreePath: string,

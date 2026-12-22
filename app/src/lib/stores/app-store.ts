@@ -272,6 +272,7 @@ import {
   removeConfigValue,
   resolveMainWorktreePath,
   removeWorktree,
+  isWorktreeSafeToForceRemove,
   moveWorktree,
   getCommitRangeDiff,
   getCommitRangeChangedFiles,
@@ -284,6 +285,7 @@ import {
   getFilesDiffText,
   git,
   listSubmodules,
+  updateSubmodulesAfterOperation,
 } from '../git'
 import {
   installGlobalLFSFilters,
@@ -7730,9 +7732,34 @@ export class AppStore extends TypedBaseStore<IAppState> {
           throw new Error('Failed to find the newly created worktree')
         }
         this.statsStore.increment('worktreeCreatedCount')
-        await this._switchWorktree(repository, worktree)
+        await this.initializeWorktreeSubmodules(
+          await this._switchWorktree(repository, worktree)
+        )
       })
     )
+  }
+
+  private async initializeWorktreeSubmodules(worktree: Repository) {
+    if (!(await pathExists(Path.join(worktree.path, '.gitmodules')))) {
+      return
+    }
+
+    try {
+      await updateSubmodulesAfterOperation(
+        worktree,
+        this.gitStoreCache.get(worktree).currentRemote,
+        undefined,
+        'checkout',
+        'Initializing submodules',
+        worktree.path,
+        false
+      )
+    } catch (e) {
+      this.emitError(e)
+    }
+
+    await this.refreshSubmodules([worktree.path])
+    await this._refreshRepository(worktree)
   }
 
   /** This shouldn't be called directly. See 'Dispatcher'. */
@@ -7905,7 +7932,10 @@ export class AppStore extends TypedBaseStore<IAppState> {
     }
 
     try {
-      await removeWorktree(repository.path, worktreePath, options.force)
+      const force =
+        options.force === true ||
+        (await isWorktreeSafeToForceRemove(worktreePath).catch(() => false))
+      await removeWorktree(repository.path, worktreePath, force)
     } catch (e) {
       this._closePopup(PopupType.DeleteWorktree)
       this._closePopup(PopupType.DeleteWorktreeFailed)
@@ -7920,9 +7950,20 @@ export class AppStore extends TypedBaseStore<IAppState> {
       return
     }
 
+    await this.removeRepositoriesInside(worktreePath)
     await this._refreshWorktrees(repository)
     this.statsStore.increment('worktreeDeletedCount')
     await this.checkoutAfterRemoval(repository, options)
+  }
+
+  private async removeRepositoriesInside(directory: string) {
+    const prefix = normalizePath(directory + Path.sep)
+
+    for (const repository of await this.repositoriesStore.getAll()) {
+      if (normalizePath(repository.path + Path.sep).startsWith(prefix)) {
+        await this.repositoriesStore.removeRepository(repository)
+      }
+    }
   }
 
   private async checkoutAfterRemoval(
